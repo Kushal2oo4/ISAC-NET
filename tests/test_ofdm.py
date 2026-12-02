@@ -27,7 +27,17 @@ def test_paper_configuration():
     assert config.Nr == 8
 
     assert np.isclose(config.bandwidth, 1.2288e8)
-    assert np.isclose(config.T, 1.038e-5)
+    assert np.isclose(config.Tp, 1 / 1.2e5)
+    assert np.isclose(config.Tc, 0.25 / 1.2e5)
+    assert np.isclose(config.T, 1.25 / 1.2e5)
+
+
+def test_ofdm_timing():
+    config = OFDMConfig(delta_f=6e4)
+
+    assert np.isclose(config.Tp * config.delta_f, 1.0)
+    assert np.isclose(config.Tc / config.Tp, 0.25)
+    assert np.isclose(config.T, config.Tp + config.Tc)
 
 
 def test_pilot_indices():
