@@ -115,31 +115,51 @@ def create_reflected_path(
     )
 
 
-def apply_single_path(grid: np.ndarray, path: PropagationPath, config: OFDMConfig = PAPER_CONFIG):
+def apply_single_path(
+    grid: np.ndarray,
+    path: PropagationPath,
+    config: OFDMConfig = PAPER_CONFIG,
+    w: np.ndarray | None = None
+):
     if grid.shape != (config.M, config.N):
         raise ValueError("Grid shape does not match configuration")
     
     Ha = channel_amplitude(path, config)
 
-    spatial_gain = Ha.sum(axis=1)
+    if w is None:
+        w = np.ones(config.Nt, dtype=np.complex128)
+    else:
+        w = np.asarray(w, dtype=np.complex128)
+
+        if w.shape != (config.Nt,):
+            raise ValueError("Invalid transmit weight shape")
+        
+        if not np.all(np.isfinite(w)):
+            raise ValueError("Transmit weights must be finite")
+
+    spatial_gain = Ha @ w
 
     delay_phase, doppler_phase = channel_phase_vectors(path, config)
 
     path_grid = grid * delay_phase[None, :] * doppler_phase[:, None]
 
-    received = spatial_gain[:, None, None] * path_grid[None, :, :]
-
-    return received
+    return spatial_gain[:, None, None] * path_grid[None, :, :]
 
 
-def apply_channel(grid: np.ndarray, paths, config: OFDMConfig = PAPER_CONFIG, flatten=False):
+def apply_channel(
+    grid: np.ndarray,
+    paths,
+    config: OFDMConfig = PAPER_CONFIG,
+    flatten: bool = False,
+    w: np.ndarray | None = None
+):
     if grid.shape != (config.M, config.N):
         raise ValueError("Grid shape does not match configuration")
     
     received = np.zeros((config.Nr, config.M, config.N), dtype=np.complex128)
 
     for path in paths:
-        received += apply_single_path(grid, path, config)
+        received += apply_single_path(grid, path, config, w)
 
     if flatten:
         return received.reshape(config.Nr, config.M * config.N)

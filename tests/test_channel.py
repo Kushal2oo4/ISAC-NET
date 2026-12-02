@@ -1,3 +1,4 @@
+import pytest
 import numpy as np
 
 from src.config import (
@@ -217,3 +218,80 @@ def test_reflected_path():
     assert path.range_m == 50
     assert path.velocity_mps == 10
     assert path.gain > 0
+
+
+def test_default_transmit_weights():
+    config = OFDMConfig(M=4, N=8, Nt=8, Nr=2)
+    frame = generate_ofdm_frame(config)
+    path = PropagationPath(50, 10)
+
+    Y_default = apply_channel(frame.grid, [path], config)
+    Y_explicit = apply_channel(frame.grid, [path], config, w=np.ones(config.Nt))
+
+    np.testing.assert_allclose(Y_default, Y_explicit)
+
+
+def test_normalized_transmit_weights():
+    config = OFDMConfig(M=4, N=8, Nt=8, Nr=2)
+    frame = generate_ofdm_frame(config)
+
+    paths = [
+        PropagationPath(50, 10, gain=1.0),
+        PropagationPath(80, -5, gain=0.5)
+    ]
+
+    w = np.ones(config.Nt) / np.sqrt(config.Nt)
+
+    Y_default = apply_channel(frame.grid, paths, config)
+    Y_normalized = apply_channel(frame.grid, paths, config, w=w)
+
+    np.testing.assert_allclose(
+        Y_normalized,
+        Y_default / np.sqrt(config.Nt)
+    )
+
+
+def test_invalid_transmit_weights():
+    config = OFDMConfig(M=4, N=8, Nt=8, Nr=2)
+    frame = generate_ofdm_frame(config)
+    path = PropagationPath(50, 10)
+    invalid_w = np.ones(4)
+
+    with pytest.raises(ValueError):
+        apply_channel(
+            frame.grid,
+            [path],
+            config,
+            w=invalid_w
+        )
+
+
+def test_weighted_matrix_equivalence():
+    config = OFDMConfig(M=4, N=8, Nt=3, Nr=2)
+    frame = generate_ofdm_frame(config)
+
+    path = PropagationPath(
+        range_m=50,
+        velocity_mps=10,
+        aod_rad=0.2,
+        aoa_rad=-0.3,
+        gain=0.7 + 0.2j
+    )
+
+    w = np.array([1, 1j, -1], dtype=np.complex128)
+    w /= np.linalg.norm(w)
+
+    X = w[:, None] * frame.grid.reshape(1, -1)
+
+    Ha = channel_amplitude(path, config)
+    Hphi = np.diag(channel_phase_grid(path, config).reshape(-1))
+
+    Y_explicit = Ha @ X @ Hphi
+    Y_optimized = apply_channel(frame.grid, [path], config, flatten=True, w=w)
+
+    np.testing.assert_allclose(
+        Y_optimized,
+        Y_explicit,
+        atol=1e-12
+    )
+    
